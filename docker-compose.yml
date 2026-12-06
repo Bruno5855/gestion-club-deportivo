@@ -1,0 +1,201 @@
+x-timezone: &timezone
+  TZ: America/Argentina/Cordoba
+
+x-java-timezone: &java-timezone
+  <<: *timezone
+  JAVA_TOOL_OPTIONS: -Duser.timezone=America/Argentina/Cordoba
+
+services:
+
+  # ================= KEYCLOAK =================
+  keycloak-db:
+    image: postgres:18
+    container_name: keycloak-db
+    environment:
+      <<: *timezone
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+    ports:
+      - "5436:5432"
+    volumes:
+      - keycloak_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0.3
+    container_name: keycloak
+    command: start-dev --import-realm
+    ports:
+      - "8084:8080"
+    environment:
+      <<: *java-timezone
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_HOSTNAME_URL: http://localhost:8084
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD} 
+    volumes:
+      - ./keycloak/import:/opt/keycloak/data/import
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+
+  # ================= BASES DE DATOS =================
+  db-agendas:
+    image: postgres:18
+    container_name: db-agendas
+    environment:
+      <<: *timezone
+      POSTGRES_DB: db-agendas
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${AGENDAS_DB_PASSWORD}
+    ports:
+      - "5433:5432"
+    volumes:
+      - agendas_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d db-agendas"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  db-socios:
+    image: postgres:18
+    container_name: db-socios
+    environment:
+      <<: *timezone
+      POSTGRES_DB: db-socios
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${SOCIOS_DB_PASSWORD}
+    ports:
+      - "5434:5432"
+    volumes:
+      - socios_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d db-socios"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  db-equipos:
+    image: postgres:18
+    container_name: db-equipos
+    environment:
+      <<: *timezone
+      POSTGRES_DB: db-equipos
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${EQUIPOS_DB_PASSWORD}
+    ports:
+      - "5435:5432"
+    volumes:
+      - equipos_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d db-equipos"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ================= MICROSERVICIOS =================
+  ms-agendas:
+    build:
+      context: .
+      dockerfile: ms-agendas/Dockerfile
+    container_name: ms-agendas
+    environment:
+      <<: *java-timezone
+      SERVER_PORT: 8080
+      DB_URL: jdbc:postgresql://db-agendas:5432/db-agendas
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${AGENDAS_DB_PASSWORD}
+      EQUIPOS_URL: http://ms-equipos:8080
+      KEYCLOAK_JWK_URI: http://keycloak:8080/realms/tp-backend/protocol/openid-connect/certs
+      KEYCLOAK_SERVICE_URL: http://keycloak:8080
+      KEYCLOAK_SERVICE_CLIENT_ID: ms-agendas-interno
+      KEYCLOAK_SERVICE_CLIENT_SECRET: ${KEYCLOAK_AGENDAS_INTERNO_SECRET}
+      KEYCLOAK_ISSUER_URI: http://localhost:8084/realms/tp-backend
+    depends_on:
+      db-agendas:
+        condition: service_healthy
+
+  ms-socios:
+    build:
+      context: .
+      dockerfile: ms-socios/Dockerfile
+    container_name: ms-socios
+    environment:
+      <<: *java-timezone
+      SERVER_PORT: 8080
+      DB_URL: jdbc:postgresql://db-socios:5432/db-socios
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${SOCIOS_DB_PASSWORD}
+      EQUIPOS_URL: http://ms-equipos:8080
+      KEYCLOAK_ISSUER_URI: http://localhost:8084/realms/tp-backend
+      KEYCLOAK_JWK_URI: http://keycloak:8080/realms/tp-backend/protocol/openid-connect/certs
+      KEYCLOAK_SERVICE_URL: http://keycloak:8080
+      KEYCLOAK_SERVICE_CLIENT_ID: ms-socios-interno
+      KEYCLOAK_SERVICE_CLIENT_SECRET: ${KEYCLOAK_SOCIOS_INTERNO_SECRET}
+      KEYCLOAK_ADMIN_URL: http://keycloak:8080
+      KEYCLOAK_ADMIN_CLIENT_ID: ms-socios-admin
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_SOCIOS_SECRET}
+    depends_on:
+      db-socios:
+        condition: service_healthy
+
+  ms-equipos:
+    build:
+      context: .
+      dockerfile: ms-equipos/Dockerfile
+    container_name: ms-equipos
+    environment:
+      <<: *java-timezone
+      SERVER_PORT: 8080
+      DB_URL: jdbc:postgresql://db-equipos:5432/db-equipos
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${EQUIPOS_DB_PASSWORD}
+      AGENDAS_URL: http://ms-agendas:8080
+      SOCIOS_URL: http://ms-socios:8080
+      KEYCLOAK_ISSUER_URI: http://localhost:8084/realms/tp-backend
+      KEYCLOAK_JWK_URI: http://keycloak:8080/realms/tp-backend/protocol/openid-connect/certs
+      KEYCLOAK_SERVICE_URL: http://keycloak:8080
+      KEYCLOAK_SERVICE_CLIENT_ID: ms-equipos-interno
+      KEYCLOAK_SERVICE_CLIENT_SECRET: ${KEYCLOAK_EQUIPOS_INTERNO_SECRET}
+      CLIMA_URL: https://api.open-meteo.com
+      CLIMA_LATITUD: -31.42
+      CLIMA_LONGITUD: -64.19
+      KEYCLOAK_ADMIN_URL: http://keycloak:8080
+      KEYCLOAK_ADMIN_CLIENT_ID: ms-equipos-admin
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_EQUIPOS_SECRET}
+    depends_on:
+      db-equipos:
+        condition: service_healthy
+
+  # ================= GATEWAY =================
+  api-gateway:
+    build: ./api-gateway
+    container_name: api-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      <<: *java-timezone
+      SERVER_PORT: 8080
+      MS_AGENDAS_URL: http://ms-agendas:8080
+      MS_SOCIOS_URL: http://ms-socios:8080
+      MS_EQUIPOS_URL: http://ms-equipos:8080
+      KEYCLOAK_JWK_URI: http://keycloak:8080/realms/tp-backend/protocol/openid-connect/certs
+    depends_on:
+      - ms-agendas
+      - ms-socios
+      - ms-equipos
+
+volumes:
+  keycloak_pgdata:
+  agendas_pgdata:
+  socios_pgdata:
+  equipos_pgdata:

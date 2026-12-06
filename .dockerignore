@@ -1,0 +1,17 @@
+.git
+**/.git
+
+.env
+.env.*
+!.env.example
+
+**/target/
+**/build/
+
+**/.idea/
+**/.vscode/
+**/*.iml
+
+keycloak/*.json
+
+**/*.log
