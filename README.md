@@ -207,3 +207,10 @@ La cobertura de pruebas funcionales y de integración puede ampliarse en futuras
 ## Contexto del proyecto
 
 Proyecto académico grupal desarrollado en el marco de Ingeniería en Sistemas de Información de la **Universidad Tecnológica Nacional – Facultad Regional Córdoba (UTN FRC)**.
+
+## Arquitectura
+
+El sistema utiliza una arquitectura de microservicios
+desplegada mediante Docker Compose.
+
+![Diagrama de arquitectura](docs/diagrama-contenedores.png)
